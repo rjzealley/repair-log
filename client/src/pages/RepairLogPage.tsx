@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { apiBase } from '../api'
 import { RepairDialog } from '../components/RepairDialog'
+import { RepairImageDialog } from '../components/RepairImageDialog'
 import type { ApiFetch, ImportSummaryResponse, RepairFormData, RepairRecord } from '../types'
 import type { RepairData } from '../hooks/useRepairData'
 import { formatDate, parseOptionalNumber } from '../utils'
@@ -32,6 +33,7 @@ export function RepairLogPage({ data, isSignedIn, isAdmin, apiFetch }: Props) {
   }
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingRepairId, setEditingRepairId] = useState<number | null>(null)
+  const [imageRepairId, setImageRepairId] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
   const [importing, setImporting] = useState(false)
   const [importMessage, setImportMessage] = useState<string | null>(null)
@@ -50,6 +52,7 @@ export function RepairLogPage({ data, isSignedIn, isAdmin, apiFetch }: Props) {
     rp_comments: '',
   })
   const initialFormData = useRef(formData)
+  const imageRepair = repairs.find((repair) => repair.repair_id === imageRepairId)
 
   const isEditing = editingRepairId !== null
 
@@ -161,6 +164,10 @@ export function RepairLogPage({ data, isSignedIn, isAdmin, apiFetch }: Props) {
       }
 
       setRepairs((current) => current.filter((item) => item.repair_id !== repairId))
+      if (response.status === 200) {
+        const result: { warning?: string } = await response.json()
+        if (result.warning) window.alert(result.warning)
+      }
     } catch {
       window.alert('Delete failed. Please try again.')
     }
@@ -337,28 +344,41 @@ export function RepairLogPage({ data, isSignedIn, isAdmin, apiFetch }: Props) {
                           </svg>
                         </button>
                         {isAdmin && (
-                          <>
-                            <button
-                              type="button"
-                              className="icon-button"
-                              onClick={() => openEditDialog(repair)}
-                              aria-label="Edit repair"
-                            >
-                              <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <path d="M4 20h4l10-10-4-4L4 16v4zm11-13 4 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                              </svg>
-                            </button>
-                            <button
-                              type="button"
-                              className="icon-button danger"
-                              onClick={() => handleDelete(repair.repair_id)}
-                              aria-label="Delete repair"
-                            >
-                              <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <path d="M5 7h14M9 7V5h6v2m-8 0 1 12h8l1-12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                              </svg>
-                            </button>
-                          </>
+                          <button
+                            type="button"
+                            className="icon-button"
+                            onClick={() => openEditDialog(repair)}
+                            aria-label="Edit repair"
+                          >
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                              <path d="M4 20h4l10-10-4-4L4 16v4zm11-13 4 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                            </svg>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={`icon-button${repair.rp_image?.trim() ? '' : ' image-empty'}`}
+                          title={repair.rp_image?.trim() ? 'View image' : 'No image'}
+                          aria-label={repair.rp_image?.trim() ? 'View image' : 'View image: No image'}
+                          onClick={() => setImageRepairId(repair.repair_id)}
+                        >
+                          <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
+                            <circle cx="8" cy="9" r="1.5" fill="currentColor" />
+                            <path d="M4 17l5-5 3 3 3-3 5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            className="icon-button danger"
+                            onClick={() => handleDelete(repair.repair_id)}
+                            aria-label="Delete repair"
+                          >
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                              <path d="M5 7h14M9 7V5h6v2m-8 0 1 12h8l1-12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                            </svg>
+                          </button>
                         )}
                       </div>
                     </td>
@@ -384,6 +404,17 @@ export function RepairLogPage({ data, isSignedIn, isAdmin, apiFetch }: Props) {
           closeDialog={closeDialog}
           cancelDialog={cancelDialog}
           handleSave={handleSave}
+        />
+      )}
+      {imageRepair && (
+        <RepairImageDialog
+          repair={imageRepair}
+          isSignedIn={isSignedIn}
+          apiFetch={apiFetch}
+          onClose={() => setImageRepairId(null)}
+          onImageChange={(filename) => setRepairs((current) => current.map((repair) => (
+            repair.repair_id === imageRepairId ? { ...repair, rp_image: filename } : repair
+          )))}
         />
       )}
     </>

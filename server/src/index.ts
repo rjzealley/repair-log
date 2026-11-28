@@ -142,6 +142,7 @@ interface RepairRow extends RowDataPacket {
 	rp_tryfix: number;
 	rp_fixed: number;
 	rp_comments: string;
+	rp_image: string | null;
 	event_date: string;
 	event_comment: string;
 	venue_id: number;
@@ -153,6 +154,11 @@ interface RepairRow extends RowDataPacket {
 
 interface MaxUidRow extends RowDataPacket {
 	max_uid: number | null;
+}
+
+interface RepairImageRow extends RowDataPacket {
+	repair_id: number;
+	rp_image: string | null;
 }
 
 interface CsvRepairRow {
@@ -211,6 +217,10 @@ const csvImportPath = configuredCsvImportPath
 		? configuredCsvImportPath
 		: path.resolve(__dirname, '..', '..', configuredCsvImportPath)
 	: defaultCsvImportPath;
+const imageDirectory = process.env.REPAIR_IMAGE_DIR
+	? path.resolve(process.env.REPAIR_IMAGE_DIR)
+	: path.resolve(__dirname, '..', 'uploads', 'repair-images');
+const imageSizeLimit = 5 * 1024 * 1024;
 
 const parseIntParam = (value: string | undefined, fallback?: number): number | undefined => {
 	if (value === undefined) {
@@ -842,6 +852,7 @@ const selectRepairById = async (repairId: number): Promise<RepairRow | null> => 
 			r.rp_tryfix,
 			r.rp_fixed,
 			r.rp_comments,
+			r.rp_image,
 			e.ev_date AS event_date,
 			e.ev_comment AS event_comment,
 			e.ev_venue AS venue_id,
@@ -1078,6 +1089,7 @@ app.get('/api/repairs', async (req, res, next) => {
 				r.rp_tryfix,
 				r.rp_fixed,
 				r.rp_comments,
+				r.rp_image,
 				e.ev_date AS event_date,
 				e.ev_comment AS event_comment,
 				e.ev_venue AS venue_id,
@@ -1328,6 +1340,175 @@ app.get('/api/repairs/:id', async (req, res, next) => {
 	}
 });
 
+const imageContentTypes: Record<string, string> = {
+	jpg: 'image/jpeg',
+	jpeg: 'image/jpeg',
+	png: 'image/png',
+	webp: 'image/webp',
+};
+
+const imagePath = (filename: string): string => {
+	if (!/^[a-z0-9][a-z0-9-]*\.(?:jpg|jpeg|png|webp)$/.test(filename)) {
+		throw new Error('Invalid stored repair image filename.');
+	}
+	return path.join(imageDirectory, filename);
+};
+
+const imageExtension = (data: Buffer): string | null => {
+	if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'jpg';
+	if (data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+	if (data.length >= 12 && data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP') return 'webp';
+	return null;
+};
+
+const findRepairImage = async (id: number): Promise<RepairImageRow | undefined> => {
+	const [rows] = await pool.query<RepairImageRow[]>('SELECT repair_id, rp_image FROM repair WHERE repair_id = ? LIMIT 1', [id]);
+	return rows[0];
+};
+
+const cleanupRepairImage = async (filename: string | null): Promise<string | undefined> => {
+	if (!filename?.trim()) return undefined;
+	try {
+		const filepath = imagePath(filename);
+		const [references] = await pool.query<RepairImageRow[]>('SELECT repair_id FROM repair WHERE rp_image = ? LIMIT 1', [filename]);
+		if (references.length === 0) await fs.unlink(filepath);
+		return undefined;
+	} catch (error) {
+		console.error('Unable to remove previous repair image:', error);
+		return 'The record was updated, but the previous image file could not be removed. Contact an administrator.';
+	}
+};
+
+const imageBody = express.raw({ type: () => true, limit: imageSizeLimit });
+const readImageBody: express.RequestHandler = (req, res, next) => {
+	imageBody(req, res, (error?: unknown) => {
+		if (error && typeof error === 'object' && 'type' in error && error.type === 'entity.too.large') {
+			res.status(413).json({ message: 'Images must be at most 5 MB.' });
+		} else {
+			next(error);
+		}
+	});
+};
+
+app.get('/api/repairs/:id/image', async (req, res, next) => {
+	const id = adminId(req.params.id);
+	if (!id) {
+		res.status(400).json({ message: 'Invalid repair id.' });
+		return;
+	}
+	try {
+		const repair = await findRepairImage(id);
+		if (!repair || !repair.rp_image?.trim()) {
+			res.status(404).json({ message: 'Image not found.' });
+			return;
+		}
+		const filename = repair.rp_image;
+		const file = await fs.readFile(imagePath(filename));
+		const extension = path.extname(filename).slice(1);
+		const contentType = imageContentTypes[extension];
+		if (!contentType) throw new Error('Invalid stored repair image type.');
+		res.set('X-Content-Type-Options', 'nosniff');
+		res.set('Cache-Control', 'no-cache');
+		res.type(contentType).send(file);
+	} catch (error) {
+		if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') {
+			res.status(404).json({ message: 'Image file not found.' });
+			return;
+		}
+		next(error);
+	}
+});
+
+app.put('/api/repairs/:id/image', requireAuthenticated, readImageBody, async (req, res, next) => {
+	const id = adminId(req.params.id);
+	if (!id) {
+		res.status(400).json({ message: 'Invalid repair id.' });
+		return;
+	}
+	const extension = Buffer.isBuffer(req.body) ? imageExtension(req.body) : null;
+	const contentType = req.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+	if (!extension || contentType !== imageContentTypes[extension]) {
+		res.status(415).json({ message: 'Choose a JPEG, PNG or WebP image.' });
+		return;
+	}
+	let originalName: string;
+	try {
+		originalName = decodeURIComponent(req.get('x-file-name') ?? '');
+	} catch {
+		res.status(400).json({ message: 'Invalid image filename.' });
+		return;
+	}
+	if (!originalName) {
+		res.status(400).json({ message: 'An image filename is required.' });
+		return;
+	}
+	const basename = (originalName.split(/[\\/]/).pop() ?? '').replace(/\.[^.]*$/, '');
+	const cleaned = basename.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 200).replace(/-+$/g, '');
+	const filename = `${cleaned || 'image'}-${randomBytes(12).toString('hex')}.${extension}`;
+	const filepath = imagePath(filename);
+	try {
+		const repair = await findRepairImage(id);
+		if (!repair) {
+			res.status(404).json({ message: 'Repair not found.' });
+			return;
+		}
+		await fs.mkdir(imageDirectory, { recursive: true });
+		await fs.writeFile(filepath, req.body, { flag: 'wx' });
+		let result: ResultSetHeader;
+		try {
+			[result] = await pool.execute<ResultSetHeader>(
+				'UPDATE repair SET rp_image = ? WHERE repair_id = ? AND rp_image <=> ?',
+				[filename, id, repair.rp_image],
+			);
+		} catch (error) {
+			console.error('Image update failed; the new file was retained because the database update may have completed:', filepath);
+			throw error;
+		}
+		if (result.affectedRows === 0) {
+			try {
+				await fs.unlink(filepath);
+			} catch (error) {
+				console.error('Unable to remove an unused upload:', error);
+				res.status(409).json({ message: 'The repair changed during upload, and the unused image could not be removed. Contact an administrator.' });
+				return;
+			}
+			res.status(409).json({ message: 'The repair changed during upload. Refresh and try again.' });
+			return;
+		}
+		const warning = await cleanupRepairImage(repair.rp_image);
+		res.json({ rp_image: filename, ...(warning ? { warning } : {}) });
+	} catch (error) {
+		next(error);
+	}
+});
+
+app.delete('/api/repairs/:id/image', requireAuthenticated, async (req, res, next) => {
+	const id = adminId(req.params.id);
+	if (!id) {
+		res.status(400).json({ message: 'Invalid repair id.' });
+		return;
+	}
+	try {
+		const repair = await findRepairImage(id);
+		if (!repair) {
+			res.status(404).json({ message: 'Repair not found.' });
+			return;
+		}
+		const [result] = await pool.execute<ResultSetHeader>(
+			'UPDATE repair SET rp_image = NULL WHERE repair_id = ? AND rp_image <=> ?',
+			[id, repair.rp_image],
+		);
+		if (result.affectedRows === 0) {
+			res.status(409).json({ message: 'The repair changed while removing the image. Refresh and try again.' });
+			return;
+		}
+		const warning = await cleanupRepairImage(repair.rp_image);
+		res.json({ rp_image: null, ...(warning ? { warning } : {}) });
+	} catch (error) {
+		next(error);
+	}
+});
+
 app.post('/api/repairs', requireAuthenticated, async (req, res, next) => {
 	const payload = parseRepairPayload(req.body);
 
@@ -1430,14 +1611,23 @@ app.delete('/api/repairs/:id', requireAdmin, async (req, res, next) => {
 	}
 
 	try {
-		const [result] = await pool.execute<ResultSetHeader>('DELETE FROM repair WHERE repair_id = ? LIMIT 1', [id]);
-
-		if (result.affectedRows === 0) {
+		const repair = await findRepairImage(id);
+		if (!repair) {
 			res.status(404).json({ message: 'Repair not found.' });
 			return;
 		}
+		const [result] = await pool.execute<ResultSetHeader>(
+			'DELETE FROM repair WHERE repair_id = ? AND rp_image <=> ? LIMIT 1',
+			[id, repair.rp_image],
+		);
 
-		res.status(204).send();
+		if (result.affectedRows === 0) {
+			res.status(409).json({ message: 'The repair changed while deleting it. Refresh and try again.' });
+			return;
+		}
+		const warning = await cleanupRepairImage(repair.rp_image);
+		if (warning) res.json({ warning });
+		else res.status(204).send();
 	} catch (error) {
 		next(error);
 	}

@@ -10,6 +10,7 @@ export interface RepairRecord {
   rp_tryfix: number
   rp_fixed: number
   rp_comments: string
+  rp_image: string | null
   event_date: string
   venue_name: string | null
   section_name: string | null

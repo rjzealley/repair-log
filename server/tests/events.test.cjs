@@ -155,10 +155,10 @@ test('repair ordering uses UID across events and breaks ties by primary key', {
       CREATE TABLE repair (
         repair_id INTEGER, rp_uid INTEGER, rp_event INTEGER, rp_item TEXT, rp_problem TEXT,
         rp_section INTEGER, rp_source INTEGER, rp_repairer INTEGER, rp_tryfix INTEGER,
-        rp_fixed INTEGER, rp_comments TEXT
+        rp_fixed INTEGER, rp_comments TEXT, rp_image TEXT
       );
       INSERT INTO event VALUES (1, '2025-01-01', '', 0), (2, '2026-01-01', '', 0);
-      INSERT INTO repair VALUES
+      INSERT INTO repair (repair_id, rp_uid, rp_event, rp_item, rp_problem, rp_section, rp_source, rp_repairer, rp_tryfix, rp_fixed, rp_comments) VALUES
         (1, 90, 1, 'older event', '', 0, 0, 0, 0, 0, ''),
         (2, 10, 2, 'newer event', '', 0, 0, 0, 0, 0, ''),
         (3, 90, 2, 'same UID', '', 0, 0, 0, 0, 0, ''),
@@ -183,11 +183,11 @@ test('returns more than 1000 repairs and retains event and fixed filters', {
       CREATE TABLE repair (
         repair_id INTEGER, rp_uid INTEGER, rp_event INTEGER, rp_item TEXT, rp_problem TEXT,
         rp_section INTEGER, rp_source INTEGER, rp_repairer INTEGER, rp_tryfix INTEGER,
-        rp_fixed INTEGER, rp_comments TEXT
+        rp_fixed INTEGER, rp_comments TEXT, rp_image TEXT
       );
       INSERT INTO event VALUES (1, '2026-01-01', '', 0), (2, '2026-02-01', '', 0);
     `);
-    const insert = db.prepare('INSERT INTO repair VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    const insert = db.prepare('INSERT INTO repair (repair_id, rp_uid, rp_event, rp_item, rp_problem, rp_section, rp_source, rp_repairer, rp_tryfix, rp_fixed, rp_comments) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     for (let id = 1; id <= 1201; id++) {
       insert.run(id, id, id % 2 + 1, 'Item', '', 0, 0, 0, 0, id % 2, '');
     }

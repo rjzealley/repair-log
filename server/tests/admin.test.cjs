@@ -3,6 +3,9 @@ const Module = require('node:module');
 const { after, test } = require('node:test');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
 
 if (!Module.builtinModules.includes('node:sqlite')) {
   test('administrator API tests', { skip: 'node:sqlite is unavailable' }, () => {});
@@ -16,7 +19,7 @@ if (!Module.builtinModules.includes('node:sqlite')) {
     CREATE TABLE event (event_id INTEGER PRIMARY KEY, ev_date TEXT, ev_venue INTEGER, ev_comment TEXT);
     CREATE TABLE repair (
       repair_id INTEGER PRIMARY KEY, rp_uid INTEGER, rp_event INTEGER, rp_item TEXT, rp_problem TEXT,
-      rp_section INTEGER, rp_source INTEGER, rp_repairer INTEGER, rp_tryfix INTEGER, rp_fixed INTEGER, rp_comments TEXT
+      rp_section INTEGER, rp_source INTEGER, rp_repairer INTEGER, rp_tryfix INTEGER, rp_fixed INTEGER, rp_comments TEXT, rp_image TEXT
     );
     INSERT INTO logusers VALUES
       (1, 'Admin', 'admin@example.com', 1, 'secret-hash'),
@@ -28,7 +31,7 @@ if (!Module.builtinModules.includes('node:sqlite')) {
       (3, 'source', 'Visitor', 1, 0), (4, 'repairer', 'Volunteer', 1, 0),
       (5, 'section', 'Unused', 2, 0), (6, 'section', 'Heading', 3, 1);
     INSERT INTO event VALUES (1, '2026-01-01', 1, 'Initial');
-    INSERT INTO repair VALUES (1, 10, 1, 'Lamp', 'Broken', 2, 3, 4, 1, 1, '');
+    INSERT INTO repair VALUES (1, 10, 1, 'Lamp', 'Broken', 2, 3, 4, 1, 1, '', NULL);
   `);
 
   const query = async (sql, params = []) => {
@@ -37,7 +40,8 @@ if (!Module.builtinModules.includes('node:sqlite')) {
   };
   const execute = async (sql, params = []) => {
     try {
-      const result = db.prepare(sql.replaceAll('BINARY ', '')).run(...params);
+      const sqliteSql = sql.replaceAll('BINARY ', '').replaceAll('<=>', 'IS').replace(/(DELETE FROM repair.*) LIMIT 1$/s, '$1');
+      const result = db.prepare(sqliteSql).run(...params);
       return [{ affectedRows: Number(result.changes), insertId: Number(result.lastInsertRowid) }];
     } catch (error) {
       if (error.code === 'ERR_SQLITE_ERROR' && error.message.includes('UNIQUE constraint failed')) error.code = 'ER_DUP_ENTRY';
@@ -58,7 +62,8 @@ if (!Module.builtinModules.includes('node:sqlite')) {
     },
   };
   const secret = 'admin-test-secret';
-  Object.assign(process.env, { JWT_SECRET: secret, DB_HOST: 'test', DB_USER: 'test', DB_PASSWORD: 'test', DB_NAME: 'test' });
+  const imageDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'repair-log-images-'));
+  Object.assign(process.env, { JWT_SECRET: secret, DB_HOST: 'test', DB_USER: 'test', DB_PASSWORD: 'test', DB_NAME: 'test', REPAIR_IMAGE_DIR: imageDirectory });
   const realLoad = Module._load;
   let server;
   Module._load = function (request, parent, isMain) {
@@ -86,6 +91,7 @@ if (!Module.builtinModules.includes('node:sqlite')) {
   after(async () => {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     db.close();
+    fs.rmSync(imageDirectory, { recursive: true, force: true });
   });
 
   const send = async (path, { userId, token, claimedAdmin = true, method = 'GET', body } = {}) => {
@@ -111,6 +117,86 @@ if (!Module.builtinModules.includes('node:sqlite')) {
       assert.equal((await send(path, { userId: 2, method })).status, 403);
     }
     assert.equal((await send('/api/admin/users', { userId: 999 })).status, 401);
+  });
+
+  test('repair images support guest viewing and authenticated upload, replacement and removal', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lWQAAAAASUVORK5CYII=', 'base64');
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+    const webp = Buffer.from('RIFF0000WEBP', 'ascii');
+    const imageRequest = async (id, method, { userId, token, body, type = 'image/png', name = 'My  LAMP!.PNG' } = {}) => {
+      if (!server.listening) await new Promise((resolve) => server.once('listening', resolve));
+      const headers = { 'Content-Type': type, 'X-File-Name': encodeURIComponent(name) };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      else if (userId) headers.Authorization = `Bearer ${jwt.sign({ userId, email: 'test@example.com' }, secret)}`;
+      return fetch(`http://127.0.0.1:${server.address().port}/api/repairs/${id}/image`, {
+        method, headers, ...(body ? { body } : {}),
+      });
+    };
+    const image = (id) => db.prepare('SELECT rp_image FROM repair WHERE repair_id = ?').get(id).rp_image;
+    db.exec("INSERT INTO repair VALUES (1000, 1000, 1, 'Image test', '', 2, 3, 4, 0, 0, '', NULL)");
+    assert.equal((await imageRequest(1000, 'GET')).status, 404);
+    assert.equal((await imageRequest(1000, 'PUT', { body: png })).status, 401);
+    assert.equal((await imageRequest(1000, 'DELETE')).status, 401);
+    const expired = jwt.sign({ userId: 2 }, secret, { expiresIn: -1 });
+    assert.equal((await imageRequest(1000, 'PUT', { token: expired, body: png })).status, 401);
+    assert.equal((await imageRequest(1000, 'PUT', { userId: 999, body: png })).status, 401);
+    assert.equal((await imageRequest(9999, 'PUT', { userId: 2, body: png })).status, 404);
+    assert.equal((await imageRequest(1000, 'PUT', { userId: 2, body: Buffer.from('GIF89a'), type: 'image/gif' })).status, 415);
+    assert.equal((await imageRequest(1000, 'PUT', { userId: 2, body: Buffer.from('not an image') })).status, 415);
+    assert.equal((await imageRequest(1000, 'PUT', { userId: 2, body: png, type: 'image/jpeg' })).status, 415);
+    const tooLarge = Buffer.alloc(5 * 1024 * 1024 + 1);
+    png.copy(tooLarge);
+    assert.equal((await imageRequest(1000, 'PUT', { userId: 2, body: tooLarge })).status, 413);
+    assert.equal(image(1000), null);
+
+    let response = await imageRequest(1000, 'PUT', { userId: 2, body: png, name: '../My  LAMP!.PNG' });
+    assert.equal(response.status, 200);
+    const first = (await response.json()).rp_image;
+    assert.match(first, /^my-lamp-[0-9a-f]{24}\.png$/);
+    assert.equal(image(1000), first);
+    response = await imageRequest(1000, 'GET');
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'image/png');
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), png);
+
+    response = await imageRequest(1000, 'PUT', { userId: 2, body: png, name: 'My  LAMP!.PNG' });
+    assert.equal(response.status, 200);
+    const second = (await response.json()).rp_image;
+    assert.notEqual(first, second);
+    assert.equal(fs.existsSync(path.join(imageDirectory, first)), false);
+    assert.equal(fs.existsSync(path.join(imageDirectory, second)), true);
+
+    db.prepare("INSERT INTO repair VALUES (1001, 1001, 1, 'Shared image', '', 2, 3, 4, 0, 0, '', ?)").run(second);
+    response = await imageRequest(1000, 'PUT', { userId: 2, body: jpeg, type: 'image/jpeg', name: 'Photo.jpeg' });
+    assert.equal(response.status, 200);
+    const third = (await response.json()).rp_image;
+    assert.match(third, /^photo-[0-9a-f]{24}\.jpg$/);
+    assert.equal(fs.existsSync(path.join(imageDirectory, second)), true);
+
+    response = await imageRequest(1000, 'PUT', { userId: 2, body: webp, type: 'image/webp', name: '---.webp' });
+    assert.equal(response.status, 200);
+    const fourth = (await response.json()).rp_image;
+    assert.match(fourth, /^image-[0-9a-f]{24}\.webp$/);
+    assert.equal(fs.existsSync(path.join(imageDirectory, third)), false);
+    response = await imageRequest(1000, 'DELETE', { userId: 2 });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).rp_image, null);
+    assert.equal(image(1000), null);
+    assert.equal(fs.existsSync(path.join(imageDirectory, fourth)), false);
+    assert.equal((await imageRequest(1000, 'GET')).status, 404);
+    assert.equal((await send('/api/repairs/1001', { userId: 1, method: 'DELETE' })).status, 204);
+    assert.equal(fs.existsSync(path.join(imageDirectory, second)), false);
+
+    const atLimit = Buffer.alloc(5 * 1024 * 1024);
+    png.copy(atLimit);
+    response = await imageRequest(1000, 'PUT', { userId: 2, body: atLimit });
+    assert.equal(response.status, 200);
+    const atLimitName = (await response.json()).rp_image;
+    fs.unlinkSync(path.join(imageDirectory, atLimitName));
+    response = await imageRequest(1000, 'DELETE', { userId: 2 });
+    assert.equal(response.status, 200);
+    assert.match((await response.json()).warning, /previous image file could not be removed/);
+    assert.equal(image(1000), null);
   });
 
   test('signed-in users can add events and repairs, but anonymous, expired and deleted accounts cannot', async () => {
