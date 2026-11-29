@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { EventSummary } from '../types'
+import { formatOrdinalDate } from '../utils'
 
 interface Props {
   events: EventSummary[]
@@ -8,11 +9,7 @@ interface Props {
 function dateLabel(value: string) {
   const date = new Date(`${value.slice(0, 10)}T00:00:00Z`)
   const day = date.getUTCDate()
-  const month = date.toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' })
-  const suffix = day % 100 >= 11 && day % 100 <= 13
-    ? 'th'
-    : (['th', 'st', 'nd', 'rd'][day % 10] ?? 'th')
-  return { short: `${day}/${date.getUTCMonth() + 1}`, full: `${day}${suffix} ${month} ${date.getUTCFullYear()}` }
+  return { short: `${day}/${date.getUTCMonth() + 1}`, full: formatOrdinalDate(value) }
 }
 
 export function RepairTrends({ events }: Props) {

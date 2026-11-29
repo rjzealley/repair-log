@@ -38,6 +38,11 @@ selected calendar year, including future events. The year filter lists years
 with events and defaults to the current year when available, or the latest
 year otherwise. Hover over a date label or point for its full date; points also show
 the repair count. The dashboard totals and Repair Log include all repairs.
+Key Stats shows all events, including future events and events without items,
+plus the most recent event date up to and including today.
+Its item average is per event, and Total Repairs counts items where a fix was
+tried, with the percentage calculated against all items. Gallery is a
+placeholder.
 
 ## Client routing
 

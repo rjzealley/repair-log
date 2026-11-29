@@ -9,6 +9,18 @@ export const formatDate = (dateValue: string): string => {
   return `${day}/${month}/${year}`
 }
 
+export const formatOrdinalDate = (dateValue: string, monthFormat: 'long' | 'short' = 'long'): string => {
+  const date = new Date(`${dateValue.slice(0, 10)}T00:00:00Z`)
+  if (Number.isNaN(date.getTime())) return dateValue
+
+  const day = date.getUTCDate()
+  const suffix = day % 100 >= 11 && day % 100 <= 13
+    ? 'th'
+    : (['th', 'st', 'nd', 'rd'][day % 10] ?? 'th')
+  const month = date.toLocaleString('en-GB', { month: monthFormat, timeZone: 'UTC' })
+  return `${day}${suffix} ${month} ${date.getUTCFullYear()}`
+}
+
 export const parseOptionalNumber = (value: string): number => {
   if (!value.trim()) {
     return 0

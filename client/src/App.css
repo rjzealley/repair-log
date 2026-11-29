@@ -247,17 +247,35 @@
   background: #fff;
 }
 
-.stat-card h3 {
+.stat-card h2 {
   margin: 0 0 0.4rem;
-  font-size: 0.95rem;
+  font-size: 1.2rem;
   color: #334155;
 }
 
-.stat-card > p {
+.key-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
   margin: 0;
+}
+
+.key-stats dt {
+  color: #334155;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.key-stats dd {
+  margin: 0.25rem 0 0;
   font-size: 1.45rem;
   font-weight: 700;
   color: #0f172a;
+}
+
+.key-stats .key-stats-detail {
+  font-size: 0.85rem;
+  font-weight: 400;
 }
 
 .stat-card > .trend-message {
@@ -349,10 +367,6 @@
   font-size: 0.95rem;
   font-weight: 400;
   color: #334155;
-}
-
-.dashboard-events-header h2 {
-  margin: 0 0 0.25rem;
 }
 
 .dashboard-events-title {

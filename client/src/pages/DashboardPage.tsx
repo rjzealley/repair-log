@@ -4,7 +4,7 @@ import { apiBase } from '../api'
 import { RepairTrends } from '../components/RepairTrends'
 import type { ApiFetch, EventRecord, EventSummary, LookupRecord } from '../types'
 import type { RepairData } from '../hooks/useRepairData'
-import { formatDate } from '../utils'
+import { formatDate, formatOrdinalDate } from '../utils'
 
 interface Props {
   data: RepairData
@@ -26,6 +26,16 @@ export function DashboardPage({ data, isSignedIn, apiFetch }: Props) {
   const [eventSummaries, setEventSummaries] = useState<EventSummary[]>([])
   const [loadingSummaries, setLoadingSummaries] = useState(true)
   const [summaryError, setSummaryError] = useState<string | null>(null)
+
+  const attemptedCount = repairs.filter((item) => item.rp_tryfix).length
+  const attemptedPercent = repairs.length === 0 ? 0 : Math.round((attemptedCount / repairs.length) * 100)
+  const itemsPerEvent = events.length === 0 ? 0 : repairs.length / events.length
+  const today = new Date()
+  const todayDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  const lastEventDate = events.reduce<string | null>((latest, event) => {
+    const date = event.ev_date.slice(0, 10)
+    return date <= todayDate && (latest === null || date > latest) ? date : latest
+  }, null)
 
   useEffect(() => {
     if (loading || error) return
@@ -110,19 +120,31 @@ export function DashboardPage({ data, isSignedIn, apiFetch }: Props) {
     <>
       {!loading && !error && (
         <section className="dashboard" aria-live="polite">
-          <div className="stat-card">
-            <h3>Total Items</h3>
-            <p>{repairs.length}</p>
+          <div className="stat-card key-stats-card">
+            <h2>Key Stats</h2>
+            <dl className="key-stats">
+              <div>
+                <dt>Total Events</dt>
+                <dd>{events.length}</dd>
+                <dd className="key-stats-detail">{lastEventDate ? `Last event: ${formatOrdinalDate(lastEventDate, 'short')}` : 'No past events'}</dd>
+              </div>
+              <div>
+                <dt>Total Items</dt>
+                <dd>{repairs.length}</dd>
+                <dd className="key-stats-detail">{itemsPerEvent.toFixed(1)} per event</dd>
+              </div>
+              <div>
+                <dt>Total Repairs</dt>
+                <dd>{attemptedCount}</dd>
+                <dd className="key-stats-detail">{attemptedPercent}% of items</dd>
+              </div>
+            </dl>
           </div>
-          <div className="stat-card">
-            <h3>Fixed Items</h3>
-            <p>
-              {(() => {
-                const fixedCount = repairs.filter((item) => item.rp_fixed).length
-                const percent = repairs.length === 0 ? 0 : Math.round((fixedCount / repairs.length) * 100)
-                return `${fixedCount} (${percent}%)`
-              })()}
-            </p>
+          <div className="stat-card trend-card">
+            <h2>Repair Trends</h2>
+            {loadingSummaries && <p className="trend-message">Loading event totals...</p>}
+            {!loadingSummaries && summaryError && <p className="trend-message" role="alert">{summaryError}</p>}
+            {!loadingSummaries && !summaryError && <RepairTrends events={eventSummaries} />}
           </div>
 
           <div className="stat-card dashboard-events-card">
@@ -172,11 +194,9 @@ export function DashboardPage({ data, isSignedIn, apiFetch }: Props) {
               </table>
             )}
           </div>
-          <div className="stat-card trend-card">
-            <h3>Repair Trends</h3>
-            {loadingSummaries && <p className="trend-message">Loading event totals...</p>}
-            {!loadingSummaries && summaryError && <p className="trend-message" role="alert">{summaryError}</p>}
-            {!loadingSummaries && !summaryError && <RepairTrends events={eventSummaries} />}
+          <div className="stat-card">
+            <h2>Gallery</h2>
+            <p className="dashboard-empty">Gallery coming soon.</p>
           </div>
         </section>
       )}
