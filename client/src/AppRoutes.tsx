@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Route, Routes, useMatch, useNavigate } from 'react-router-dom'
 import type { ApiFetch } from './types'
 import { useRepairData } from './hooks/useRepairData'
@@ -16,6 +17,12 @@ export function AppRoutes({ isSignedIn, isAdmin, apiFetch }: Props) {
   const navigate = useNavigate()
   const isDashboard = useMatch('/')
   const isRepairs = useMatch('/repairs')
+  const isAdminPage = useMatch('/admin')
+  const pageTitle = isDashboard ? 'Dashboard' : isRepairs ? 'Repairs' : isAdminPage ? 'Admin' : null
+
+  useEffect(() => {
+    document.title = `Northallerton Repair Café${pageTitle ? ` - ${pageTitle}` : ''}`
+  }, [pageTitle])
 
   return (
     <>
