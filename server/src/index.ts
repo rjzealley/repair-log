@@ -11,6 +11,7 @@ import mysql from 'mysql2/promise';
 import type { RowDataPacket } from 'mysql2/promise';
 import type { ResultSetHeader } from 'mysql2/promise';
 import { parse } from 'csv-parse/sync';
+import sharp from 'sharp';
 
 dotenv.config();
 
@@ -1361,6 +1362,19 @@ const imageExtension = (data: Buffer): string | null => {
 	return null;
 };
 
+const isAnimatedPng = (data: Buffer): boolean => {
+	let offset = 8;
+	while (offset + 12 <= data.length) {
+		const length = data.readUInt32BE(offset);
+		if (length > data.length - offset - 12) break;
+		const type = data.toString('ascii', offset + 4, offset + 8);
+		if (type === 'acTL') return true;
+		if (type === 'IDAT' || type === 'IEND') break;
+		offset += length + 12;
+	}
+	return false;
+};
+
 const findRepairImage = async (id: number): Promise<RepairImageRow | undefined> => {
 	const [rows] = await pool.query<RepairImageRow[]>('SELECT repair_id, rp_image FROM repair WHERE repair_id = ? LIMIT 1', [id]);
 	return rows[0];
@@ -1452,8 +1466,37 @@ app.put('/api/repairs/:id/image', requireAuthenticated, readImageBody, async (re
 			res.status(404).json({ message: 'Repair not found.' });
 			return;
 		}
+		if (extension === 'png' && isAnimatedPng(req.body)) {
+			res.status(415).json({ message: 'Animated images are not supported. Choose a static image.' });
+			return;
+		}
+		let image: Buffer;
+		try {
+			const processor = sharp(req.body, { animated: true });
+			const metadata = await processor.metadata();
+			if ((metadata.pages ?? 1) > 1) {
+				res.status(415).json({ message: 'Animated images are not supported. Choose a static image.' });
+				return;
+			}
+			if (!metadata.width || !metadata.height) {
+				res.status(422).json({ message: 'Unable to determine image dimensions.' });
+				return;
+			}
+			const rotated = metadata.orientation !== undefined && metadata.orientation >= 5 && metadata.orientation <= 8;
+			const width = rotated ? metadata.height : metadata.width;
+			const height = rotated ? metadata.width : metadata.height;
+			const maxWidth = height > width ? 1200 : 1600;
+			const maxHeight = height > width ? 1600 : 1200;
+			image = width <= maxWidth && height <= maxHeight
+				? req.body
+				: await processor.rotate().resize(maxWidth, maxHeight, { fit: 'inside', withoutEnlargement: true }).toBuffer();
+		} catch (error) {
+			console.error('Unable to process repair image:', error);
+			res.status(422).json({ message: 'Unable to process the image. Choose a valid JPEG, PNG or WebP image.' });
+			return;
+		}
 		await fs.mkdir(imageDirectory, { recursive: true });
-		await fs.writeFile(filepath, req.body, { flag: 'wx' });
+		await fs.writeFile(filepath, image, { flag: 'wx' });
 		let result: ResultSetHeader;
 		try {
 			[result] = await pool.execute<ResultSetHeader>(

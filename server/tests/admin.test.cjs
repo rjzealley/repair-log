@@ -3,6 +3,7 @@ const Module = require('node:module');
 const { after, test } = require('node:test');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
+const sharp = require('sharp');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -104,6 +105,16 @@ if (!Module.builtinModules.includes('node:sqlite')) {
     });
   };
 
+  const imageRequest = async (id, method, { userId, token, body, type = 'image/png', name = 'My  LAMP!.PNG' } = {}) => {
+    if (!server.listening) await new Promise((resolve) => server.once('listening', resolve));
+    const headers = { 'Content-Type': type, 'X-File-Name': encodeURIComponent(name) };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    else if (userId) headers.Authorization = `Bearer ${jwt.sign({ userId, email: 'test@example.com' }, secret)}`;
+    return fetch(`http://127.0.0.1:${server.address().port}/api/repairs/${id}/image`, {
+      method, headers, ...(body ? { body } : {}),
+    });
+  };
+
   test('admin endpoints require a current administrator, not just a JWT claim', async () => {
     for (const [path, method] of [
       ['/api/admin/users', 'GET'], ['/api/admin/users/2', 'PUT'], ['/api/admin/users/2', 'DELETE'],
@@ -121,17 +132,9 @@ if (!Module.builtinModules.includes('node:sqlite')) {
 
   test('repair images support guest viewing and authenticated upload, replacement and removal', async () => {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lWQAAAAASUVORK5CYII=', 'base64');
-    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
-    const webp = Buffer.from('RIFF0000WEBP', 'ascii');
-    const imageRequest = async (id, method, { userId, token, body, type = 'image/png', name = 'My  LAMP!.PNG' } = {}) => {
-      if (!server.listening) await new Promise((resolve) => server.once('listening', resolve));
-      const headers = { 'Content-Type': type, 'X-File-Name': encodeURIComponent(name) };
-      if (token) headers.Authorization = `Bearer ${token}`;
-      else if (userId) headers.Authorization = `Bearer ${jwt.sign({ userId, email: 'test@example.com' }, secret)}`;
-      return fetch(`http://127.0.0.1:${server.address().port}/api/repairs/${id}/image`, {
-        method, headers, ...(body ? { body } : {}),
-      });
-    };
+    const create = { width: 1, height: 1, channels: 3, background: 'red' };
+    const jpeg = await sharp({ create }).jpeg().toBuffer();
+    const webp = await sharp({ create }).webp().toBuffer();
     const image = (id) => db.prepare('SELECT rp_image FROM repair WHERE repair_id = ?').get(id).rp_image;
     db.exec("INSERT INTO repair VALUES (1000, 1000, 1, 'Image test', '', 2, 3, 4, 0, 0, '', NULL)");
     assert.equal((await imageRequest(1000, 'GET')).status, 404);
@@ -197,6 +200,51 @@ if (!Module.builtinModules.includes('node:sqlite')) {
     assert.equal(response.status, 200);
     assert.match((await response.json()).warning, /previous image file could not be removed/);
     assert.equal(image(1000), null);
+  });
+
+  test('resizes static repair images without distortion or enlargement and rejects animation', async () => {
+    db.exec("INSERT INTO repair VALUES (1002, 1002, 1, 'Resize test', '', 2, 3, 4, 0, 0, '', NULL)");
+    const cases = [
+      { format: 'png', width: 2400, height: 1800, expectedWidth: 1600, expectedHeight: 1200 },
+      { format: 'jpeg', width: 1800, height: 2400, expectedWidth: 1200, expectedHeight: 1600 },
+      { format: 'webp', width: 3200, height: 800, expectedWidth: 1600, expectedHeight: 400 },
+      { format: 'png', width: 800, height: 3200, expectedWidth: 400, expectedHeight: 1600 },
+      { format: 'png', width: 2000, height: 2000, expectedWidth: 1200, expectedHeight: 1200 },
+      { format: 'jpeg', width: 800, height: 600, expectedWidth: 800, expectedHeight: 600 },
+      { format: 'png', width: 1600, height: 1200, expectedWidth: 1600, expectedHeight: 1200 },
+      { format: 'jpeg', width: 2400, height: 1800, orientation: 6, expectedWidth: 1200, expectedHeight: 1600 },
+    ];
+    for (const { format, width, height, orientation, expectedWidth, expectedHeight } of cases) {
+      let processor = sharp({ create: { width, height, channels: 4, background: { r: 200, g: 0, b: 0, alpha: 0.5 } } }).toFormat(format);
+      if (orientation) processor = processor.withMetadata({ orientation });
+      const input = await processor.toBuffer();
+      const response = await imageRequest(1002, 'PUT', { userId: 2, body: input, type: `image/${format}` });
+      assert.equal(response.status, 200);
+      const stored = Buffer.from(await (await imageRequest(1002, 'GET')).arrayBuffer());
+      const metadata = await sharp(stored).metadata();
+      assert.equal(metadata.format, format);
+      assert.equal(metadata.width, expectedWidth);
+      assert.equal(metadata.height, expectedHeight);
+      if (format !== 'jpeg') assert.equal(metadata.hasAlpha, true);
+      if (width === 800 && height === 600) assert.deepEqual(stored, input);
+      if (width === 1600 && height === 1200) assert.deepEqual(stored, input);
+      if (orientation) assert.ok(!metadata.orientation || metadata.orientation === 1);
+    }
+
+    const before = db.prepare('SELECT rp_image FROM repair WHERE repair_id = 1002').get().rp_image;
+    const apng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAABAAAAAQAAAAAAAAAAAAEACgAAWn8w0AAAAA1JREFUeJxj+M/A8B8ABQAB/4mZPR0AAAAaZmNUTAAAAAEAAAABAAAAAQAAAAAAAAAAAAEACgAAwQzaBAAAABFmZEFUAAAAAnicY2D4z/AfAAQBAf9i5+mcAAAAAElFTkSuQmCC', 'base64');
+    let response = await imageRequest(1002, 'PUT', { userId: 2, body: apng });
+    assert.equal(response.status, 415);
+    assert.match((await response.json()).message, /Animated images/);
+    const secondFrame = await sharp({ create: { width: 10, height: 10, channels: 3, background: 'green' } }).png().toBuffer();
+    const animatedWebp = await sharp({ create: { width: 10, height: 20, pageHeight: 10, channels: 3, background: 'red' } })
+      .composite([{ input: secondFrame, left: 0, top: 10 }]).webp({ delay: [100, 200] }).toBuffer();
+    assert.equal((await sharp(animatedWebp, { animated: true }).metadata()).pages, 2);
+    response = await imageRequest(1002, 'PUT', { userId: 2, body: animatedWebp, type: 'image/webp' });
+    assert.equal(response.status, 415);
+    assert.match((await response.json()).message, /Animated images/);
+    assert.equal(db.prepare('SELECT rp_image FROM repair WHERE repair_id = 1002').get().rp_image, before);
+    assert.ok(fs.existsSync(path.join(imageDirectory, before)));
   });
 
   test('signed-in users can add events and repairs, but anonymous, expired and deleted accounts cannot', async () => {

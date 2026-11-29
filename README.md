@@ -70,9 +70,12 @@ and importing CSV files remain administrator-only.
 The image icon in each repair row opens a separate image dialog. Guests can
 view images; any signed-in user can click the image area or drop a file onto
 it to upload or replace an image, or use the bin icon to remove it. Images
-must be JPEG, PNG or WebP and no larger than 5 MiB. Filenames are sanitized
-and made unique; replacing or removing an image deletes the old file when
-it is no longer referenced. Deleting a repair also removes its image.
+must be static JPEG, PNG or WebP and no larger than 5 MiB before resizing.
+New uploads are resized, preserving their aspect ratio, to fit within
+1600 × 1200 pixels (1200 × 1600 in portrait orientation). Smaller images are
+not enlarged. Existing images are not changed. Filenames are sanitized and
+made unique; replacing or removing an image deletes the old file when it is
+no longer referenced. Deleting a repair also removes its image.
 
 The API stores all uploaded images in `server/uploads/repair-images` by
 default and serves them to the client. Set `REPAIR_IMAGE_DIR` in `server/.env`
@@ -81,6 +84,7 @@ and back up this folder alongside the database when deploying or migrating;
 the database stores only the filenames. Uploads are not part of the client
 build. The database requires the nullable `repair.rp_image VARCHAR(255)`
 column. Anyone who can access the application can view uploaded images.
+The API's image processor requires Node.js 20.9.0 or later.
 
 The web server must serve `index.html` for client routes. The supplied
 `client/hostinger.htaccess` contains the rewrite rules for Apache hosting.
