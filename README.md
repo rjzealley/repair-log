@@ -48,8 +48,9 @@ where all repair images can be browsed in descending Unique ID order.
 ## Client routing
 
 The dashboard is at `/` and the repair log is at `/repairs`. Repair log
-filters are retained in the URL as `event` and `section` query parameters,
-so links, refresh and browser navigation preserve the selection.
+filters are retained in the URL as `event`, `section` and `search` query
+parameters, so links, refresh and browser navigation preserve the selection.
+The item search matches part of the item name without regard to case.
 The Unique ID shown in the repair log and form is the repair's `rp_uid`;
 `repair_id` is the internal database key. The repair log is sorted by
 Unique ID in descending order.

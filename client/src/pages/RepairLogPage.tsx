@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigationType, useSearchParams } from 'react-router-dom'
 import { apiBase } from '../api'
 import { RepairDialog } from '../components/RepairDialog'
 import { RepairImageDialog } from '../components/RepairImageDialog'
@@ -23,13 +23,28 @@ function parseFilter(value: string | null): number | 'all' | null {
 export function RepairLogPage({ data, isSignedIn, isAdmin, apiFetch }: Props) {
   const { repairs, setRepairs, events, sources, sections, repairers, loading, error, maxRpUid, setMaxRpUid, loadData } = data
   const [searchParams, setSearchParams] = useSearchParams()
+  const location = useLocation()
+  const navigationType = useNavigationType()
   const selectedEventId = parseFilter(searchParams.get('event'))
   const selectedSectionId = parseFilter(searchParams.get('section'))
-  const setFilter = (name: string, value: string) => {
+  const urlItemSearch = searchParams.get('search') ?? ''
+  const [itemSearch, setItemSearch] = useState(urlItemSearch)
+  const [lastPopKey, setLastPopKey] = useState(location.key)
+  // Keep typing responsive while restoring the URL search on back/forward navigation.
+  if (navigationType === 'POP' && location.key !== lastPopKey) {
+    setLastPopKey(location.key)
+    setItemSearch(urlItemSearch)
+  }
+
+  const setFilter = (name: 'event' | 'section' | 'search', value: string) => {
     const next = new URLSearchParams(searchParams)
-    if (value === 'all') next.delete(name)
+    if (name !== 'search') {
+      if (itemSearch === '') next.delete('search')
+      else next.set('search', itemSearch)
+    }
+    if (name === 'search' ? value === '' : value === 'all') next.delete(name)
     else next.set(name, value)
-    setSearchParams(next)
+    setSearchParams(next, { replace: name === 'search' })
   }
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingRepairId, setEditingRepairId] = useState<number | null>(null)
@@ -83,14 +98,16 @@ export function RepairLogPage({ data, isSignedIn, isAdmin, apiFetch }: Props) {
   }
 
   const filteredRepairs = useMemo(() => {
+    const search = itemSearch.trim().toLowerCase()
     return repairs
       .filter((item) => {
         const matchesEvent = selectedEventId === 'all' || item.rp_event === selectedEventId
         const matchesSection = selectedSectionId === 'all' || item.rp_section === selectedSectionId
-        return matchesEvent && matchesSection
+        const matchesItem = item.rp_item.toLowerCase().includes(search)
+        return matchesEvent && matchesSection && matchesItem
       })
       .sort((a, b) => b.rp_uid - a.rp_uid || b.repair_id - a.repair_id)
-  }, [repairs, selectedEventId, selectedSectionId])
+  }, [repairs, selectedEventId, selectedSectionId, itemSearch])
 
   const setInitialForm = (data: RepairFormData) => {
     initialFormData.current = data
@@ -245,44 +262,61 @@ export function RepairLogPage({ data, isSignedIn, isAdmin, apiFetch }: Props) {
       {!loading && !error && (
         <>
           <section className="toolbar" aria-label="filters">
-            <label htmlFor="event-filter">Event</label>
-            <select
-              id="event-filter"
-              value={selectedEventId}
-              onChange={(event) => {
-                const value = event.target.value
-                setFilter('event', value)
-              }}
-            >
-              <option value="all">All events</option>
-              {selectedEventId !== 'all' && !events.some((event) => event.event_id === selectedEventId) && (
-                <option value={selectedEventId}>Unknown event ({selectedEventId})</option>
-              )}
-              {events.map((event) => (
-                <option key={event.event_id} value={event.event_id}>
-                  {formatDate(event.ev_date)} - {event.venue_name ?? 'Unknown venue'}
-                </option>
-              ))}
-            </select>
-            <label htmlFor="section-filter">Section</label>
-            <select
-              id="section-filter"
-              value={selectedSectionId}
-              onChange={(event) => {
-                const value = event.target.value
-                setFilter('section', value)
-              }}
-            >
-              <option value="all">All sections</option>
-              {selectedSectionId !== 'all' && !sections.some((section) => section.lookup_id === selectedSectionId) && (
-                <option value={selectedSectionId}>Unknown section ({selectedSectionId})</option>
-              )}
-              {sections.map((section) => (
-                <option key={section.lookup_id} value={section.lookup_id}>
-                  {section.lk_name}
-                </option>
-              ))}
-            </select>
+            <div className="toolbar-filter">
+              <label htmlFor="event-filter">Event</label>
+              <select
+                id="event-filter"
+                value={selectedEventId}
+                onChange={(event) => {
+                  const value = event.target.value
+                  setFilter('event', value)
+                }}
+              >
+                <option value="all">All events</option>
+                {selectedEventId !== 'all' && !events.some((event) => event.event_id === selectedEventId) && (
+                  <option value={selectedEventId}>Unknown event ({selectedEventId})</option>
+                )}
+                {events.map((event) => (
+                  <option key={event.event_id} value={event.event_id}>
+                    {formatDate(event.ev_date)} - {event.venue_name ?? 'Unknown venue'}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="toolbar-filter">
+              <label htmlFor="section-filter">Section</label>
+              <select
+                id="section-filter"
+                value={selectedSectionId}
+                onChange={(event) => {
+                  const value = event.target.value
+                  setFilter('section', value)
+                }}
+              >
+                <option value="all">All sections</option>
+                {selectedSectionId !== 'all' && !sections.some((section) => section.lookup_id === selectedSectionId) && (
+                  <option value={selectedSectionId}>Unknown section ({selectedSectionId})</option>
+                )}
+                {sections.map((section) => (
+                  <option key={section.lookup_id} value={section.lookup_id}>
+                    {section.lk_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="toolbar-filter">
+              <label htmlFor="item-search">Item</label>
+              <input
+                id="item-search"
+                type="search"
+                placeholder="Search items"
+                value={itemSearch}
+                onChange={(event) => {
+                  setItemSearch(event.target.value)
+                  setFilter('search', event.target.value)
+                }}
+              />
+            </div>
             {isSignedIn && (
               <button type="button" className="add-button" onClick={openAddDialog}>
                 Add Repair
