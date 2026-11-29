@@ -41,8 +41,9 @@ the repair count. The dashboard totals and Repair Log include all repairs.
 Key Stats shows all events, including future events and events without items,
 plus the most recent event date up to and including today.
 Its item average is per event, and Total Repairs counts items where a fix was
-tried, with the percentage calculated against all items. Gallery is a
-placeholder.
+tried, with the percentage calculated against all items. Gallery shows the
+six images with the highest repair Unique IDs; selecting one opens a viewer
+where all repair images can be browsed in descending Unique ID order.
 
 ## Client routing
 

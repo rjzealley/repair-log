@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiBase } from '../api'
 import { RepairTrends } from '../components/RepairTrends'
+import { RepairGallery } from '../components/RepairGallery'
 import type { ApiFetch, EventRecord, EventSummary, LookupRecord } from '../types'
 import type { RepairData } from '../hooks/useRepairData'
 import { formatDate, formatOrdinalDate } from '../utils'
@@ -194,10 +195,7 @@ export function DashboardPage({ data, isSignedIn, apiFetch }: Props) {
               </table>
             )}
           </div>
-          <div className="stat-card">
-            <h2>Gallery</h2>
-            <p className="dashboard-empty">Gallery coming soon.</p>
-          </div>
+          <RepairGallery repairs={repairs} />
         </section>
       )}
       {isEventModalOpen && (
