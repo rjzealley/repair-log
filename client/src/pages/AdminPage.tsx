@@ -257,10 +257,18 @@ export function AdminPage({ apiFetch, reloadRepairData }: Props) {
                   </>
                 ) : (
                   <>
-                    <label>Group<input required value={editing.record.lk_group} onChange={(event) => setEditing({ ...editing, record: { ...editing.record, lk_group: event.target.value } })} /></label>
+                    <label>Group
+                      {editing.isNew ? (
+                        <select required value={editing.record.lk_group} onChange={(event) => setEditing({ ...editing, record: { ...editing.record, lk_group: event.target.value } })}>
+                          <option value="">Select group</option>
+                          {groups.map((option) => <option key={option} value={option}>{option}</option>)}
+                        </select>
+                      ) : (
+                        <input required value={editing.record.lk_group} onChange={(event) => setEditing({ ...editing, record: { ...editing.record, lk_group: event.target.value } })} />
+                      )}
+                    </label>
                     <label>Name<input required value={editing.record.lk_name} onChange={(event) => setEditing({ ...editing, record: { ...editing.record, lk_name: event.target.value } })} /></label>
                     <label>Sequence<input type="number" step="1" required value={editing.record.lk_seq} onChange={(event) => setEditing({ ...editing, record: { ...editing.record, lk_seq: event.target.valueAsNumber } })} /></label>
-                    <label className="checkbox-label"><input type="checkbox" checked={Boolean(editing.record.lk_header)} onChange={(event) => setEditing({ ...editing, record: { ...editing.record, lk_header: event.target.checked ? 1 : 0 } })} /> Header</label>
                   </>
                 )}
               </div>

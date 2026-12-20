@@ -29,7 +29,11 @@ export function DashboardPage({ data, isSignedIn, apiFetch }: Props) {
   const [summaryError, setSummaryError] = useState<string | null>(null)
 
   const attemptedCount = repairs.filter((item) => item.rp_tryfix).length
-  const attemptedPercent = repairs.length === 0 ? 0 : Math.round((attemptedCount / repairs.length) * 100)
+  //const attemptedPercent = repairs.length === 0 ? 0 : Math.round((attemptedCount / repairs.length) * 100)
+
+  const fixedCount = repairs.filter((item) => item.rp_fixed).length
+  const fixedPercent = repairs.length === 0 ? 0 : Math.round((fixedCount / repairs.length) * 100)
+
   const itemsPerEvent = events.length === 0 ? 0 : repairs.length / events.length
   const today = new Date()
   const todayDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
@@ -137,7 +141,7 @@ export function DashboardPage({ data, isSignedIn, apiFetch }: Props) {
               <div>
                 <dt>Total Repairs</dt>
                 <dd>{attemptedCount}</dd>
-                <dd className="key-stats-detail">{attemptedPercent}% of items</dd>
+                <dd className="key-stats-detail">{fixedPercent}% of items</dd>
               </div>
             </dl>
           </div>

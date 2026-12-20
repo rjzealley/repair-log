@@ -26,7 +26,7 @@ export function RepairDialog({
   events, sources, sections, repairers, closeDialog, cancelDialog, handleSave,
 }: Props) {
   return (
-    <div className="modal-backdrop" role="presentation" onClick={closeDialog}>
+    <div className="modal-backdrop repair-modal-backdrop" role="presentation" onClick={closeDialog}>
       <section className="modal repair-modal" role="dialog" aria-modal="true" aria-label={isEditing ? 'Edit repair' : 'Add repair'} onClick={(event) => event.stopPropagation()}>
         <div className="modal-header">
           <h2>{isEditing ? 'Edit Repair' : 'Add Repair'}</h2>
@@ -132,7 +132,7 @@ export function RepairDialog({
               checked={formData.rp_tryfix}
               onChange={(event) => setFormData((current) => ({ ...current, rp_tryfix: event.target.checked }))}
             />
-            <span className="checkbox-label">Tried Fix</span>
+            <span className="checkbox-label">Repair Attempted</span>
           </label>
           <label className="checkbox-row">
             <input

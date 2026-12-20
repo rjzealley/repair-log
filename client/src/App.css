@@ -694,7 +694,14 @@ th {
 }
 
 .repair-modal {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 2rem);
   max-height: calc(100dvh - 2rem);
+}
+
+.repair-modal .modal-grid {
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -790,6 +797,12 @@ th {
   border-color: #1d4ed8;
   background: #1d4ed8;
   color: #fff;
+}
+
+@media (max-height: 800px) {
+  .repair-modal-backdrop {
+    align-items: start;
+  }
 }
 
 @media (max-width: 780px) {

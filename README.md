@@ -59,8 +59,9 @@ are unsaved changes.
 
 Administrators can use **Admin** to add, edit or delete events, users and
 lookups. Events with repairs cannot be deleted. Lookup groups can be filtered,
-including header records. Lookups used by an event or repair cannot be deleted,
-moved to another group, or made into a header. Administrators cannot delete
+including header records. New lookups must use an existing group and are not
+headers; editing preserves the existing header value. Lookups used by an event
+or repair cannot be deleted or moved to another group. Administrators cannot delete
 their own account or remove their own administrator access. Administrator
 permissions are checked against the database for protected actions.
 Any signed-in user can add events and repairs; editing or deleting repairs
