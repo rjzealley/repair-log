@@ -30,7 +30,7 @@ export function RepairDialog({
       <section className="modal repair-modal" role="dialog" aria-modal="true" aria-label={isEditing ? 'Edit repair' : 'Add repair'} onClick={(event) => event.stopPropagation()}>
         <div className="modal-header">
           <h2>{isEditing ? 'Edit Repair' : 'Add Repair'}</h2>
-          <button type="button" className="modal-close" onClick={closeDialog} aria-label="Close dialog">
+          <button type="button" className="modal-close" onClick={cancelDialog} disabled={saving} aria-label="Close dialog">
             X
           </button>
         </div>
