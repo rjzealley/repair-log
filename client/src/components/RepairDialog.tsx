@@ -69,7 +69,7 @@ export function RepairDialog({
           <label className="wide">
             Problem
             <textarea
-              rows={3}
+              rows={2}
               value={formData.rp_problem}
               onChange={(event) => setFormData((current) => ({ ...current, rp_problem: event.target.value }))}
             />
@@ -121,7 +121,7 @@ export function RepairDialog({
           <label className="wide">
             Comments
             <textarea
-              rows={3}
+              rows={2}
               value={formData.rp_comments}
               onChange={(event) => setFormData((current) => ({ ...current, rp_comments: event.target.value }))}
             />
